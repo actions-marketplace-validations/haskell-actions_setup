@@ -35124,6 +35124,19 @@ async function isInstalled(tool, version, os, arch) {
     return false;
 }
 async function installTool(tool, version, os, arch) {
+    // GHC < 9.6 bindists ship an hsc2hs wrapper with a hardcoded
+    // "--lflag=-fuse-ld=gold", so ld.gold has to be present whenever hsc2hs
+    // runs, even if GHC itself is already installed (preinstalled or cached).
+    // Hence, do this before the isInstalled check.
+    // “version” may not be a semantic version (e.g. “latest-nightly”),
+    // so guard “compareVersions” with “validate”.
+    if (os === 'linux' &&
+        tool === 'ghc' &&
+        (0, compare_versions_1.validate)(version) &&
+        (0, compare_versions_1.compareVersions)(version, '9.6') < 0 // meaning version < 9.6
+    ) {
+        await aptBinutilsGold();
+    }
     if (await isInstalled(tool, version, os, arch))
         return;
     warn(tool, version);
@@ -35239,6 +35252,27 @@ async function stack(version, os, arch) {
 async function aptBuildEssential() {
     core.info(`Installing build-essential using apt-get (for ghc-head)`);
     const returnCode = await exec(`sudo -- sh -c "apt-get update && apt-get -y install build-essential"`);
+    return returnCode === 0;
+}
+async function aptBinutilsGold() {
+    // Up to ubuntu-24.04, ld.gold is part of binutils. Since binutils 2.44
+    // deprecated gold, ubuntu-25.10 and later ship it in a separate
+    // binutils-gold package instead.
+    if (await (0, io_1.which)('ld.gold', false)) {
+        core.debug('ld.gold is already installed');
+        return true;
+    }
+    if (!(await (0, io_1.which)('apt-get', false))) {
+        core.warning('ld.gold not found and apt-get is unavailable; hsc2hs of ghc < 9.6 may fail to link');
+        return false;
+    }
+    core.info(`Installing binutils-gold using apt-get (for ghc < 9.6)`);
+    // exec throws (instead of returning non-zero) if e.g. sudo is not
+    // available; this must not fail the action, as hsc2hs may not be needed.
+    const returnCode = await exec(`sudo -- sh -c "apt-get update && apt-get -y install binutils-gold"`).catch(() => -1);
+    if (returnCode !== 0) {
+        core.warning('Failed to install binutils-gold; hsc2hs of ghc < 9.6 may fail to link');
+    }
     return returnCode === 0;
 }
 async function aptLibNCurses5() {
@@ -37753,7 +37787,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"win32":{"ghc":[{"from":"9.4.3","to":
 /***/ ((module) => {
 
 "use strict";
-module.exports = /*#__PURE__*/JSON.parse('{"ghc":["9.14.1","9.12.4","9.12.2","9.12.1","9.10.3","9.10.2","9.10.1","9.8.4","9.8.2","9.8.1","9.6.7","9.6.6","9.6.5","9.6.4","9.6.3","9.6.2","9.6.1","9.4.8","9.4.7","9.4.6","9.4.5","9.4.4","9.4.3","9.4.2","9.4.1","9.2.8","9.2.7","9.2.6","9.2.5","9.2.4","9.2.3","9.2.2","9.2.1","9.0.2","9.0.1","8.10.7","8.10.6","8.10.5","8.10.4","8.10.3","8.10.2","8.10.1","8.8.4","8.8.3","8.8.2","8.8.1","8.6.5","8.6.4","8.6.3","8.6.2","8.6.1","8.4.4","8.4.3","8.4.2","8.4.1","8.2.2","8.0.2","7.10.3"],"cabal":["3.16.1.0","3.16.0.0","3.14.2.0","3.14.1.1","3.14.1.0","3.12.1.0","3.10.3.0","3.10.2.1","3.10.2.0","3.10.1.0","3.8.1.0","3.6.2.0","3.6.0.0","3.4.1.0","3.4.0.0","3.2.0.0","3.0.0.0","2.4.1.0"],"stack":["3.9.3","3.9.1","3.7.1","3.5.1","3.3.1","3.1.1","2.15.7","2.15.5","2.15.3","2.15.1","2.13.1","2.11.1","2.9.3","2.9.1","2.7.5","2.7.3","2.7.1","2.5.1","2.3.3","2.3.1","2.1.3","2.1.1","1.9.3","1.9.1","1.7.1","1.6.5","1.6.3","1.6.1","1.5.1","1.5.0","1.4.0","1.3.2","1.3.0","1.2.0"],"ghcup":["0.2.6.2"]}');
+module.exports = /*#__PURE__*/JSON.parse('{"ghc":["9.14.2","9.14.1","9.12.5","9.12.4","9.12.3","9.12.2","9.12.1","9.10.3","9.10.2","9.10.1","9.8.4","9.8.2","9.8.1","9.6.7","9.6.6","9.6.5","9.6.4","9.6.3","9.6.2","9.6.1","9.4.8","9.4.7","9.4.6","9.4.5","9.4.4","9.4.3","9.4.2","9.4.1","9.2.8","9.2.7","9.2.6","9.2.5","9.2.4","9.2.3","9.2.2","9.2.1","9.0.2","9.0.1","8.10.7","8.10.6","8.10.5","8.10.4","8.10.3","8.10.2","8.10.1","8.8.4","8.8.3","8.8.2","8.8.1","8.6.5","8.6.4","8.6.3","8.6.2","8.6.1","8.4.4","8.4.3","8.4.2","8.4.1","8.2.2","8.0.2","7.10.3"],"cabal":["3.18.2.0","3.18.1.0","3.16.1.0","3.16.0.0","3.14.2.0","3.14.1.1","3.14.1.0","3.12.1.0","3.10.3.0","3.10.2.1","3.10.2.0","3.10.1.0","3.8.1.0","3.6.2.0","3.6.0.0","3.4.1.0","3.4.0.0","3.2.0.0","3.0.0.0","2.4.1.0"],"stack":["3.11.1","3.9.3","3.9.1","3.7.1","3.5.1","3.3.1","3.1.1","2.15.7","2.15.5","2.15.3","2.15.1","2.13.1","2.11.1","2.9.3","2.9.1","2.7.5","2.7.3","2.7.1","2.5.1","2.3.3","2.3.1","2.1.3","2.1.1","1.9.3","1.9.1","1.7.1","1.6.5","1.6.3","1.6.1","1.5.1","1.5.0","1.4.0","1.3.2","1.3.0","1.2.0"],"ghcup":["0.2.7.1"]}');
 
 /***/ })
 
